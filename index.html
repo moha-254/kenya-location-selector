@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kenya Location Selector</title>
+  <style>
+    :root { --green:#0b6e4f; --gold:#f4b942; }
+    * { box-sizing:border-box; }
+    body {
+      margin:0; padding:28px 16px; font-family:Arial,sans-serif;
+      background:#f2f5f3; color:#24332c;
+    }
+    main {
+      max-width:560px; margin:24px auto; padding:28px;
+      background:#fff; border-radius:14px;
+      box-shadow:0 8px 28px rgba(0,0,0,.08);
+    }
+    h1 { margin:0 0 8px; color:var(--green); font-size:25px; }
+    .intro { color:#64736b; line-height:1.5; margin:0 0 22px; }
+    label { display:block; margin:18px 0 7px; font-weight:700; }
+    select,button {
+      width:100%; padding:13px; border-radius:8px; font-size:16px;
+    }
+    select { border:1px solid #cbd5cf; background:white; }
+    select:disabled { background:#f0f2f1; color:#929b96; }
+    button {
+      margin-top:22px; border:0; background:var(--green);
+      color:white; font-weight:700; cursor:pointer;
+    }
+    button:hover { filter:brightness(.94); }
+    #status { margin-top:16px; color:#64736b; font-size:13px; }
+    #result {
+      display:none; margin-top:20px; padding:14px;
+      background:#eef7f1; border-left:4px solid var(--green);
+      border-radius:6px; line-height:1.6; overflow-wrap:anywhere;
+    }
+    .error { color:#a32626 !important; }
+    .small { font-size:12px; color:#78847d; margin-top:18px; line-height:1.5; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Kenya Location Selector</h1>
+  <p class="intro">Choose a county, then a constituency, then a county assembly ward.</p>
+
+  <label for="county">County</label>
+  <select id="county" disabled><option value="">Loading counties…</option></select>
+
+  <label for="constituency">Constituency</label>
+  <select id="constituency" disabled><option value="">Select a county first</option></select>
+
+  <label for="ward">Ward</label>
+  <select id="ward" disabled><option value="">Select a constituency first</option></select>
+
+  <button id="submit" type="button">Show selected location</button>
+  <div id="status" role="status">Loading Kenya location data…</div>
+  <div id="result" aria-live="polite"></div>
+
+  <p class="small">Requires an internet connection on first load to retrieve the location data. No data is submitted to a server.</p>
+</main>
+
+<script>
+const DATA_BASE = "https://raw.githubusercontent.com/davidamunga/kenya-locations/main/data/";
+const countyEl = document.getElementById("county");
+const constituencyEl = document.getElementById("constituency");
+const wardEl = document.getElementById("ward");
+const statusEl = document.getElementById("status");
+const resultEl = document.getElementById("result");
+
+let counties = [], constituencies = [], wards = [];
+
+function setOptions(select, placeholder, items, labelFn, valueFn) {
+  select.replaceChildren(new Option(placeholder, ""));
+  for (const item of items) {
+    select.add(new Option(labelFn(item), valueFn(item)));
+  }
+}
+
+async function loadData() {
+  try {
+    const [countyData, constituencyData, wardData] = await Promise.all([
+      fetch(DATA_BASE + "counties.json").then(checkResponse),
+      fetch(DATA_BASE + "constituencies.json").then(checkResponse),
+      fetch(DATA_BASE + "wards.json").then(checkResponse)
+    ]);
+
+    counties = countyData;
+    constituencies = constituencyData;
+    wards = wardData;
+
+    setOptions(countyEl, "-- Select county --", counties,
+      c => c.name, c => c.code);
+    countyEl.disabled = false;
+    statusEl.textContent = `Loaded ${counties.length} counties, ${constituencies.length} constituencies and ${wards.length} wards.`;
+  } catch (error) {
+    statusEl.className = "error";
+    statusEl.textContent = "Could not load the data. Check your internet connection and reload this page.";
+    countyEl.replaceChildren(new Option("Data unavailable", ""));
+  }
+}
+
+async function checkResponse(response) {
+  if (!response.ok) throw new Error("Data request failed");
+  return response.json();
+}
+
+countyEl.addEventListener("change", () => {
+  const county = counties.find(c => c.code === countyEl.value);
+  const countyConstituencies = county
+    ? constituencies.filter(c => c.county === county.name)
+    : [];
+
+  setOptions(constituencyEl, "-- Select constituency --",
+    countyConstituencies, c => c.name, c => c.code);
+  constituencyEl.disabled = countyConstituencies.length === 0;
+
+  setOptions(wardEl, "-- Select ward --", [], w => w.name, w => w.code);
+  wardEl.disabled = true;
+  resultEl.style.display = "none";
+});
+
+constituencyEl.addEventListener("change", () => {
+  const constituency = constituencies.find(c => c.code === constituencyEl.value);
+  const constituencyWards = constituency
+    ? wards.filter(w => w.constituency === constituency.name)
+    : [];
+
+  setOptions(wardEl, "-- Select ward --", constituencyWards,
+    w => `${w.name} (${w.code})`, w => w.code);
+  wardEl.disabled = constituencyWards.length === 0;
+  resultEl.style.display = "none";
+});
+
+document.getElementById("submit").addEventListener("click", () => {
+  const county = counties.find(c => c.code === countyEl.value);
+  const constituency = constituencies.find(c => c.code === constituencyEl.value);
+  const ward = wards.find(w => w.code === wardEl.value);
+
+  if (!county || !constituency || !ward) {
+    resultEl.style.display = "block";
+    resultEl.textContent = "Please select a county, constituency and ward.";
+    return;
+  }
+
+  resultEl.replaceChildren();
+  const heading = document.createElement("strong");
+  heading.textContent = "Selected location";
+  const details = document.createElement("div");
+  details.textContent = `${county.name} County → ${constituency.name} Constituency → ${ward.name} Ward`;
+  const codes = document.createElement("small");
+  codes.textContent = `County code: ${county.code} | Constituency code: ${constituency.code} | Ward code: ${ward.code}`;
+  resultEl.append(heading, details, codes);
+  resultEl.style.display = "block";
+});
+
+loadData();
+</script>
+</body>
+</html>
